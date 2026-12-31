@@ -281,14 +281,14 @@
         return !r.ok ? true : 'مرّ';
     });
 
-    test('التخزين', 'ترحيل نسخة قديمة (v0) إلى v1', function () {
+    test('التخزين', 'ترحيل نسخة قديمة (v0) إلى v2', function () {
         var legacy = {
             materials: [{ id: 'x1', name: 'دقيق', packPrice: '3000', packQty: '1', packUnit: 'كجم', cupsPerPack: '8' }],
             recipes: [{ id: 'rr', name: 'قديمة', lines: [{ materialId: 'x1', qty: '2', unit: 'كباية' }] }]
         };
         var m = Store.migrate(legacy);
         if (!m.ok) return m.reason;
-        if (m.state.schemaVersion !== 1) return 'الإصدار ' + m.state.schemaVersion;
+        if (m.state.schemaVersion !== 2) return 'الإصدار ' + m.state.schemaVersion;
         if (String(m.state.materials[0].calib.cupsPerKilo) !== '8') return 'المعايرة ' + m.state.materials[0].calib.cupsPerKilo;
         var cost = Calc.recipeCost(m.state.recipes[0], { x1: m.state.materials[0] });
         return cost.ok && approx(cost.total, 750) ? true : 'التكلفة ' + (cost.total || cost.errors);
@@ -299,15 +299,88 @@
         return m.ok && m.state.recipes[0].lines.length === 0 ? true : 'ما تنظف';
     });
 
-    test('التخزين', 'البذور: ١٦ مادة بأسعار السوق ووصفة مثال واحدة', function () {
+    test('التخزين', 'البذور: ١٧ مادة كلها مسعّرة ووصفة مثال + ٤ وصفات جاهزة', function () {
         var s = Store.seedState();
-        if (s.materials.length !== 16) return 'المواد ' + s.materials.length;
-        if (s.recipes.length !== 1) return 'الوصفات ' + s.recipes.length;
+        if (s.materials.length !== 17) return 'المواد ' + s.materials.length;
+        if (s.recipes.length !== 5) return 'الوصفات ' + s.recipes.length;
         if (!s.recipes[0].isExample) return 'الوصفة مش موسومة مثال';
+        if (s.recipes.filter(function (r) { return !r.isExample; }).length !== 4) return 'الوصفات الجاهزة ناقصة';
         var flour = s.materials[0];
         if (String(flour.pack.price) !== '550000') return 'سعر الدقيق ' + flour.pack.price;
         if (flour.priceSource !== 'user') return 'مصدر السعر';
+        var st = Store.stats(s);
+        if (st.missing !== 0) return 'مواد بلا سعر: ' + st.missing;
         return true;
+    });
+
+    test('التخزين', 'الأسعار التقديرية الجديدة موسومة approx وموثّقة بتاريخ التحديث', function () {
+        var s = Store.seedState();
+        var byName = {};
+        s.materials.forEach(function (m) { byName[m.name] = m; });
+        var wanted = ['حليب سائل', 'كاكاو بودرة', 'سكر بودرة', 'كريمة خفاقة', 'شوكولاتة', 'جبن كريمي', 'جيلاتين', 'زبدة / سمن'];
+        for (var i = 0; i < wanted.length; i++) {
+            var m = byName[wanted[i]];
+            if (!m) return 'مادة ناقصة: ' + wanted[i];
+            var p = Calc.parseNumber(m.pack.price);
+            if (!p.ok || p.value <= 0) return wanted[i] + ': بلا سعر';
+            if (m.priceSource !== 'approx') return wanted[i] + ': المصدر ' + m.priceSource;
+            if (!m.priceUpdatedAt) return wanted[i] + ': بلا تاريخ';
+        }
+        // الدقيق سعره سعره هو — ما اتغيّرش
+        if (byName['دقيق أبيض'].priceSource !== 'user') return 'الدقيق اتغيّر';
+        return true;
+    });
+
+    test('التخزين', 'كل وصفة جاهزة تنحسب وتطلع وزن معقول للصينية', function () {
+        var s = Store.seedState();
+        var map = {};
+        s.materials.forEach(function (m) { map[m.id] = m; });
+        for (var i = 0; i < s.recipes.length; i++) {
+            var r = s.recipes[i];
+            var cost = Calc.recipeCost(r, map);
+            if (!cost.ok) return r.name + ': ' + cost.errors[0];
+            if (!(cost.total > 0)) return r.name + ': تكلفة صفر';
+            var g = Calc.batchWeightGrams(r, map);
+            if (!(g > 400)) return r.name + ': وزن ' + g;
+            if (!(r.panCm >= 18 && r.panCm <= 40)) return r.name + ': صينية ' + r.panCm;
+            if (!(r.pieces > 0)) return r.name + ': قطع ' + r.pieces;
+        }
+        return true;
+    });
+
+    test('التخزين', 'الترحيل v1 ← v2 يملأ الفاضي فقط ويحفظ سعر المستخدم', function () {
+        var v1 = Store.seedState();
+        v1.schemaVersion = 1;
+        var byName = {};
+        v1.materials.forEach(function (m) { byName[m.name] = m; });
+        byName['كاكاو بودرة'].pack.price = '';
+        byName['كاكاو بودرة'].priceSource = 'none';
+        byName['سكر بودرة'].pack.price = '';
+        byName['سكر بودرة'].priceSource = 'none';
+        byName['دقيق أبيض'].pack.price = '480000'; // سعره هو — ما يتغيّرش
+        v1.recipes = [v1.recipes[0]]; // نسخة قديمة فيها المثال فقط
+        v1.materials = v1.materials.filter(function (m) { return m.name !== 'تمر'; });
+
+        var m = Store.migrate(v1);
+        if (!m.ok) return m.reason;
+        if (m.state.schemaVersion !== 2) return 'الإصدار ' + m.state.schemaVersion;
+        var after = {};
+        m.state.materials.forEach(function (x) { after[x.name] = x; });
+        if (!after['كاكاو بودرة'] || !after['كاكاو بودرة'].pack.price) return 'الكاكاو ما اتملى';
+        if (after['كاكاو بودرة'].priceSource !== 'approx') return 'مصدر الكاكاو ' + after['كاكاو بودرة'].priceSource;
+        if (String(after['دقيق أبيض'].pack.price) !== '480000') return 'سعر الدقيق اتغيّر إلى ' + after['دقيق أبيض'].pack.price;
+        if (after['دقيق أبيض'].priceSource !== 'user') return 'مصدر الدقيق اتغيّر';
+        if (!after['تمر']) return 'التمر ما اتضاف';
+        if (m.state.recipes.length !== 5) return 'الوصفات ' + m.state.recipes.length;
+        var dateRecipe = m.state.recipes.filter(function (r) { return r.name === 'كيكة التمر'; })[0];
+        if (!dateRecipe) return 'كيكة التمر ما اتضافت';
+        var map = {};
+        m.state.materials.forEach(function (x) { map[x.id] = x; });
+        var c = Calc.recipeCost(dateRecipe, map);
+        if (!c.ok) return 'كيكة التمر ما تنحسب: ' + c.errors[0];
+        // مرة ثانية: ما نضيف وصفات مكررة
+        var m2 = Store.migrate(m.state);
+        return m2.state.recipes.length === 5 ? true : 'تكرار: ' + m2.state.recipes.length;
     });
 
     /* ---- بوابة ٧: المثال المحسوب المعتمد (كيكة الفانيليا) ---- */

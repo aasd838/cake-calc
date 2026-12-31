@@ -1,5 +1,5 @@
 /* sw.js — كاش أولاً، واسم كاش بإصدار */
-var CACHE = 'cake-calc-v1.0.1';
+var CACHE = 'cake-calc-v1.0.2';
 var ASSETS = [
     './',
     './index.html',

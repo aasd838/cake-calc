@@ -4,7 +4,7 @@
 (function (global) {
     'use strict';
 
-    var SCHEMA_VERSION = 1;
+    var SCHEMA_VERSION = 2;
     var STORAGE_KEY = 'cakecalc.state.v1';
     var memoryStore = null;      // بديل لو المتصفح منع التخزين
     var storageMode = 'local';   // local | memory
@@ -18,6 +18,20 @@
     /* ---------------- البذور ---------------- */
     var SEED_DATE = '2026-12-31T09:00:00.000Z';
 
+    // أسعار تقديرية لسوق الخرطوم/أم درمان — ديسمبر ٢٠٢٦ (المرجع: أسعار التجزئة بالعبوة الصغيرة)
+    // تُستخدم كبذور، وفي الترحيل v1 ← v2 تُملأ بها المواد اللي بلا سعر فقط
+    var SEED_PRICE_DEFAULTS = {
+        'حليب سائل': '15000',        // لتر حليب طازج ≈ ٦٬٥٠٠ للرطل
+        'كاكاو بودرة': '350000',     // كجم — مشتق من تجزئة مصر ×١٫٤
+        'سكر بودرة': '13000',        // كجم — سكر ١٠٬٧٠٠ + طحن
+        'كريمة خفاقة': '110000',     // لتر — كريم شانتيه/كريمة خفق
+        'شوكولاتة': '300000',        // كجم — شوكولاتة خام للخبز
+        'جبن كريمي': '180000',       // كجم — كريم تشيز
+        'جيلاتين': '16000',          // ١٠٠ جم
+        'زبدة / سمن': '260000',      // كجم — زبدة مستوردة
+        'تمر': '18000'               // كجم
+    };
+
     function seedMaterials() {
         // [الاسم, النوع, وصف العبوة, الكمية, الوحدة, كباية/كيلو, وزن الملعقة, سعر العبوة, مصدر السعر, وزن الحبة]
         var rows = [
@@ -25,18 +39,19 @@
             ['سكر أبيض', 'weight', 'جوال ٥٠ كجم', 50, 'كجم', 5, 12.5, '540000', 'user', null],
             ['زيت طعام', 'volume', 'جركانة ١٧ لتر', 17, 'لتر', 4.17, 15, '425000', 'approx', null],
             ['بيض', 'count', 'طبق ٣٠ حبة', 30, 'حبة', null, null, '45000', 'user', 45],
-            ['حليب سائل', 'volume', 'عبوة ١ لتر', 1, 'لتر', 4.17, 15, '', 'none', null],
+            ['حليب سائل', 'volume', 'عبوة ١ لتر', 1, 'لتر', 4.17, 15, '15000', 'approx', null],
             ['حليب بودرة', 'weight', 'عبوة ١ كجم', 1, 'كجم', 8, 8, '59741', 'user', null],
-            ['كاكاو بودرة', 'weight', 'عبوة ١ كجم', 1, 'كجم', 10, 5, '', 'none', null],
+            ['كاكاو بودرة', 'weight', 'عبوة ١ كجم', 1, 'كجم', 10, 5, '350000', 'approx', null],
             ['باكنج باودر', 'weight', 'علبة ١ كجم', 1, 'كجم', 6, 12, '133000', 'user', null],
             ['فانيليا', 'volume', 'عبوة ١٠٠ مل', 100, 'مل', 4.17, 15, '30000', 'approx', null],
             ['ملح', 'weight', 'عبوة ١ كجم', 1, 'كجم', 5, 18, '5794', 'user', null],
-            ['سكر بودرة', 'weight', 'عبوة ١ كجم', 1, 'كجم', 4, 10, '', 'none', null],
-            ['كريمة خفاقة', 'volume', 'عبوة ١ لتر', 1, 'لتر', 4.17, 15, '', 'none', null],
-            ['شوكولاتة', 'weight', 'عبوة ١ كجم', 1, 'كجم', 10, 15, '', 'none', null],
-            ['جبن كريمي', 'weight', 'عبوة ١ كجم', 1, 'كجم', 4.2, 15, '', 'none', null],
-            ['جيلاتين', 'weight', 'عبوة ١٠٠ جم', 100, 'جم', 10, 10, '', 'none', null],
-            ['زبدة / سمن', 'weight', 'عبوة ١ كجم', 1, 'كجم', 4.5, 14, '', 'none', null]
+            ['سكر بودرة', 'weight', 'عبوة ١ كجم', 1, 'كجم', 4, 10, '13000', 'approx', null],
+            ['كريمة خفاقة', 'volume', 'عبوة ١ لتر', 1, 'لتر', 4.17, 15, '110000', 'approx', null],
+            ['شوكولاتة', 'weight', 'عبوة ١ كجم', 1, 'كجم', 10, 15, '300000', 'approx', null],
+            ['جبن كريمي', 'weight', 'عبوة ١ كجم', 1, 'كجم', 4.2, 15, '180000', 'approx', null],
+            ['جيلاتين', 'weight', 'عبوة ١٠٠ جم', 100, 'جم', 10, 10, '16000', 'approx', null],
+            ['زبدة / سمن', 'weight', 'عبوة ١ كجم', 1, 'كجم', 4.5, 14, '260000', 'approx', null],
+            ['تمر', 'weight', 'عبوة ١ كجم', 1, 'كجم', 5, 20, '18000', 'approx', null]
         ];
         return rows.map(function (r, i) {
             return {
@@ -61,6 +76,7 @@
     }
 
     // وصفة المثال = المثال المحسوب المعتمد (كيكة فانيليا): تتحقق منها اختبارات القبول
+    // والوصفات الجاهزة الباقية بصواني وسياسات مطبخ سوداني شائعة
     function seedRecipes() {
         return [
             {
@@ -79,6 +95,78 @@
                     { materialId: 'm9', qty: '5', unit: 'مل' },
                     { materialId: 'm6', qty: '20', unit: 'جم' },
                     { materialId: 'm10', qty: '1', unit: 'جم' }
+                ]
+            },
+            {
+                id: 'r2',
+                name: 'كيكة شوكولاتة',
+                isExample: false,
+                panCm: 24,
+                pieces: 12,
+                lines: [
+                    { materialId: 'm1', qty: '2.5', unit: 'كباية' },
+                    { materialId: 'm2', qty: '1.5', unit: 'كباية' },
+                    { materialId: 'm7', qty: '60', unit: 'جم' },
+                    { materialId: 'm3', qty: '150', unit: 'مل' },
+                    { materialId: 'm4', qty: '3', unit: 'حبة' },
+                    { materialId: 'm5', qty: '1', unit: 'كباية' },
+                    { materialId: 'm8', qty: '2', unit: 'ملعقة صغيرة' },
+                    { materialId: 'm9', qty: '5', unit: 'مل' },
+                    { materialId: 'm10', qty: '1', unit: 'جم' }
+                ]
+            },
+            {
+                id: 'r3',
+                name: 'كيكة التمر',
+                isExample: false,
+                panCm: 24,
+                pieces: 12,
+                lines: [
+                    { materialId: 'm17', qty: '250', unit: 'جم' },
+                    { materialId: 'm1', qty: '2', unit: 'كباية' },
+                    { materialId: 'm2', qty: '0.5', unit: 'كباية' },
+                    { materialId: 'm3', qty: '120', unit: 'مل' },
+                    { materialId: 'm4', qty: '3', unit: 'حبة' },
+                    { materialId: 'm5', qty: '0.5', unit: 'كباية' },
+                    { materialId: 'm8', qty: '2', unit: 'ملعقة صغيرة' },
+                    { materialId: 'm9', qty: '5', unit: 'مل' },
+                    { materialId: 'm10', qty: '1', unit: 'جم' }
+                ]
+            },
+            {
+                id: 'r4',
+                name: 'جاتو شوكولاتة بالكريمة',
+                isExample: false,
+                panCm: 24,
+                pieces: 12,
+                lines: [
+                    { materialId: 'm1', qty: '2.5', unit: 'كباية' },
+                    { materialId: 'm2', qty: '1.5', unit: 'كباية' },
+                    { materialId: 'm7', qty: '50', unit: 'جم' },
+                    { materialId: 'm3', qty: '150', unit: 'مل' },
+                    { materialId: 'm4', qty: '4', unit: 'حبة' },
+                    { materialId: 'm5', qty: '1', unit: 'كباية' },
+                    { materialId: 'm8', qty: '2', unit: 'ملعقة صغيرة' },
+                    { materialId: 'm9', qty: '5', unit: 'مل' },
+                    { materialId: 'm12', qty: '400', unit: 'مل' },
+                    { materialId: 'm11', qty: '100', unit: 'جم' }
+                ]
+            },
+            {
+                id: 'r5',
+                name: 'كيكة صينية كبيرة',
+                isExample: false,
+                panCm: 30,
+                pieces: 24,
+                lines: [
+                    { materialId: 'm1', qty: '5', unit: 'كباية' },
+                    { materialId: 'm2', qty: '3', unit: 'كباية' },
+                    { materialId: 'm4', qty: '8', unit: 'حبة' },
+                    { materialId: 'm3', qty: '250', unit: 'مل' },
+                    { materialId: 'm5', qty: '1.5', unit: 'كباية' },
+                    { materialId: 'm8', qty: '4', unit: 'ملعقة صغيرة' },
+                    { materialId: 'm9', qty: '10', unit: 'مل' },
+                    { materialId: 'm10', qty: '2', unit: 'جم' }
                 ]
             }
         ];
@@ -196,6 +284,58 @@
             r.panCm = r.panCm === undefined ? 20 : r.panCm;
             return r;
         });
+
+        // v2 (٣١ ديسمبر ٢٠٢٦): أسعار تقديرية للمواد اللي بلا سعر + وصفات جاهزة
+        // قاعدة الأمان: ما نلمس سعراً موجوداً ولا وصفة موجودة — الإضافة مرة واحدة فقط
+        if (from < 2) {
+            var nameToId = {};
+            data.materials.forEach(function (m) { if (m && m.name) nameToId[m.name] = m.id; });
+
+            // مادة التمر لو مش موجودة (لازمة لكيكة التمر) — فقط لو الحالة حالة بذور الحاسبة
+            var dateSeed = seedMaterials().filter(function (m) { return m.name === 'تمر'; })[0];
+            var looksSeeded = !!(nameToId['دقيق أبيض'] || nameToId['سكر أبيض']);
+            if (dateSeed && looksSeeded && !nameToId['تمر']) {
+                var dateCopy = JSON.parse(JSON.stringify(dateSeed));
+                if (ids[dateCopy.id]) dateCopy.id = uid('m');
+                ids[dateCopy.id] = true;
+                nameToId['تمر'] = dateCopy.id;
+                data.materials.push(dateCopy);
+            }
+
+            // املأ الأسعار الفاضية فقط، بمصدر «تقديري»
+            data.materials.forEach(function (m) {
+                var p = parseFloat(String((m.pack && m.pack.price) || '').replace(/[^\d.\-]/g, ''));
+                if (isFinite(p) && p > 0) return;
+                var seedPrice = SEED_PRICE_DEFAULTS[m.name];
+                if (seedPrice === undefined) return;
+                m.pack.price = seedPrice;
+                m.priceSource = 'approx';
+                m.priceUpdatedAt = SEED_DATE;
+                m.priceHistory = (m.priceHistory || []).concat([{ at: SEED_DATE, price: Number(seedPrice) }]);
+            });
+
+            // ضيف الوصفات الجاهزة الناقصة (بعد مطابقة أرقام المواد بالأسماء)
+            var seedIdToName = {};
+            seedMaterials().forEach(function (m) { seedIdToName[m.id] = m.name; });
+            var haveRecipe = {};
+            data.recipes.forEach(function (r) { haveRecipe[r.id] = true; });
+
+            seedRecipes().forEach(function (r) {
+                if (r.isExample || haveRecipe[r.id]) return;
+                var mapped = [];
+                for (var i = 0; i < r.lines.length; i++) {
+                    var line = r.lines[i];
+                    var matId = ids[line.materialId] ? line.materialId : nameToId[seedIdToName[line.materialId]];
+                    if (!matId) return; // مادة ناقصة عند المستخدم — ما نضيف وصفة ناقصة
+                    mapped.push({ materialId: matId, qty: line.qty, unit: line.unit });
+                }
+                var copy = JSON.parse(JSON.stringify(r));
+                copy.lines = mapped;
+                data.recipes.push(copy);
+            });
+
+            data.schemaVersion = 2;
+        }
 
         return { ok: true, state: data, migratedFrom: from };
     }
