@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>اختبارات النواة — حاسبة تكلفة الكيك</title>
+<style>
+    body { font-family: system-ui, "Segoe UI", Tahoma, sans-serif; background: #FBF6EF; color: #33241A; margin: 0; padding: 18px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sum { font-size: 15px; margin-bottom: 14px; }
+    .sum b { font-size: 18px; }
+    .pass { color: #1F7A4C; }
+    .fail { color: #B3261E; }
+    ol { padding-inline-start: 22px; }
+    li { margin: 6px 0; font-size: 14px; line-height: 1.5; }
+    li .tag { font-weight: 700; }
+    li .detail { color: #6B5748; font-size: 13px; }
+    .group { margin-top: 16px; font-weight: 700; font-size: 15px; color: #8A4B24; }
+</style>
+</head>
+<body>
+<h1>اختبارات نواة الحساب</h1>
+<div class="sum" id="summary">…</div>
+<div id="out"></div>
+<script src="calc.js"></script>
+<script src="store.js"></script>
+<script>
+(function () {
+    'use strict';
+    var results = [];
+
+    function approx(a, b, tol) {
+        if (a === null || a === undefined || !isFinite(a)) return false;
+        return Math.abs(a - b) <= (tol === undefined ? 0.01 : tol);
+    }
+
+    function test(group, name, fn) {
+        try {
+            var r = fn();
+            if (r === true) results.push({ group: group, name: name, ok: true });
+            else results.push({ group: group, name: name, ok: false, detail: String(r) });
+        } catch (e) {
+            results.push({ group: group, name: name, ok: false, detail: 'استثناء: ' + e.message });
+        }
+    }
+
+    function mat(over) {
+        return Object.assign({
+            id: 'f', name: 'دقيق', kind: 'weight',
+            pack: { label: 'جوال ٥٠ كجم', price: '3000', qty: '1', unit: 'كجم' },
+            calib: { mode: 'yield', cupsPerKilo: 8, perCup: null, calibratedAt: null },
+            spoonBase: 8, archived: false
+        }, over || {});
+    }
+
+    /* ---- بوابة ١: أسعار الكباية والجرام (اختبارات القبول من المجلس) ---- */
+    var flour = mat();
+    test('المعايرة', 'دقيق ١ كجم بـ٣٠٠٠، ٨ كبايات ← الكباية ٣٧٥ والجرام ٣', function () {
+        var p = Calc.materialPrices(flour);
+        if (!p.ok) return p.reason;
+        if (!approx(p.cupPrice, 375)) return 'سعر الكباية ' + p.cupPrice;
+        if (!approx(p.pricePerGram, 3)) return 'سعر الجرام ' + p.pricePerGram;
+        return true;
+    });
+
+    test('المعايرة', 'سطر ٢٠٠ جم = ٦٠٠', function () {
+        var r = Calc.lineCost(flour, '200', 'جم');
+        return r.ok && approx(r.cost, 600) ? true : 'النتيجة ' + (r.cost || r.reason);
+    });
+
+    test('المعايرة', 'سطر ١٫٥ كباية = ٥٦٢٫٥', function () {
+        var r = Calc.lineCost(flour, '1.5', 'كباية');
+        return r.ok && approx(r.cost, 562.5) ? true : 'النتيجة ' + (r.cost || r.reason);
+    });
+
+    test('المعايرة', 'إعادة المعايرة إلى ٩ كبايات: ٢٠٠ جم تبقى ٦٠٠ و١٫٥ كباية تصير ٥٠٠', function () {
+        var f9 = mat({ calib: { mode: 'yield', cupsPerKilo: 9, perCup: null, calibratedAt: null } });
+        var a = Calc.lineCost(f9, '200', 'جم');
+        var b = Calc.lineCost(f9, '1.5', 'كباية');
+        if (!a.ok || !approx(a.cost, 600)) return 'الجرام: ' + (a.cost || a.reason);
+        if (!b.ok || !approx(b.cost, 500)) return 'الكباية: ' + (b.cost || b.reason);
+        return true;
+    });
+
+    test('المعايرة', 'كباية معيارية ٢٥٠ مل: زيت جركانة ١٧ لتر بـ٣٥٠٬٠٠٠', function () {
+        var oil = mat({ name: 'زيت', kind: 'volume', pack: { label: 'جركانة ١٧ لتر', price: '350000', qty: '17', unit: 'لتر' }, calib: { mode: 'yield', cupsPerKilo: 4, perCup: null, calibratedAt: null } });
+        var p = Calc.materialPrices(oil);
+        if (!p.ok) return p.reason;
+        if (!approx(p.pricePerMl, 350000 / 17000)) return 'سعر المل ' + p.pricePerMl;
+        if (!approx(p.cupPrice, (350000 / 17000) * 250)) return 'سعر الكباية ' + p.cupPrice;
+        return true;
+    });
+
+    test('المعايرة', 'تعارض المعايرة يظهر تحذيراً', function () {
+        var bad = mat({ calib: { mode: 'yield', cupsPerKilo: 8, perCup: '160', calibratedAt: null } });
+        var p = Calc.materialPrices(bad);
+        return p.ok && !!p.warning ? true : 'ما ظهر تحذير';
+    });
+
+    test('المعايرة', 'الملعقة من وزن المادة لا من الكباية', function () {
+        var sugar = mat({ name: 'سكر', calib: { mode: 'yield', cupsPerKilo: 5, perCup: null, calibratedAt: null }, spoonBase: 12.5 });
+        var p = Calc.materialPrices(sugar);
+        var expected = 12.5 * 3;
+        return p.ok && approx(p.spoonPrice, expected) ? true : 'سعر الملعقة ' + p.spoonPrice;
+    });
+
+    test('المعايرة', 'ملعقة صغيرة = ثلث الكبيرة', function () {
+        var p = Calc.materialPrices(flour);
+        return p.ok && approx(p.tspPrice, p.spoonPrice / 3) ? true : 'غير مطابق';
+    });
+
+    /* ---- بوابة ٢: الحبات ---- */
+    test('الحبات', 'طبق ٣٠ بيضة بـ٤٥٬٠٠٠ ← البيضة ١٥٠٠ و٣ بيضات ٤٥٠٠', function () {
+        var egg = mat({ id: 'e', name: 'بيض', kind: 'count', pack: { label: 'طبق ٣٠', price: '45000', qty: '30', unit: 'حبة' }, calib: { mode: 'yield', cupsPerKilo: null, perCup: null }, spoonBase: null });
+        var p = Calc.materialPrices(egg);
+        if (!p.ok) return p.reason;
+        if (!approx(p.pricePerPiece, 1500)) return 'سعر الحبة ' + p.pricePerPiece;
+        var l = Calc.lineCost(egg, '3', 'حبة');
+        return l.ok && approx(l.cost, 4500) ? true : 'السطر ' + (l.cost || l.reason);
+    });
+
+    test('الحبات', 'كباية على مادة حبات مرفوضة', function () {
+        var egg = mat({ id: 'e2', name: 'بيض', kind: 'count', pack: { label: 'طبق', price: '45000', qty: '30', unit: 'حبة' }, calib: { mode: 'yield', cupsPerKilo: null } });
+        var l = Calc.lineCost(egg, '1', 'كباية');
+        return !l.ok ? true : 'مرّت بدون رفض';
+    });
+
+    /* ---- بوابة ٣: الهامش مقابل العلامة ---- */
+    function quoteOf(opts) {
+        var m = { f: mat() };
+        return Calc.quote(Object.assign({
+            lines: [{ materialId: 'f', qty: '100', unit: 'جم' }],  // 300
+            materialsById: m, scale: 1, wastePct: 0, failPct: 0,
+            packaging: 0, delivery: 0, laborMinutes: 0, laborRate: 0,
+            profitMode: 'margin', profitPct: 30, pieces: 0, rounding: 0
+        }, opts || {}));
+    }
+
+    test('التسعير', 'هامش ٣٠٪ على تكلفة ١٠٠ ← ١٤٢٫٨٦', function () {
+        var q = Calc.quote({ lines: [], materialsById: {}, scale: 1, packaging: 100, wastePct: 0, failPct: 0, profitMode: 'margin', profitPct: 30 });
+        if (!q.ok) return q.reason;
+        if (!approx(q.trueCost, 100)) return 'التكلفة ' + q.trueCost;
+        return approx(q.selling, 142.86, 0.01) ? true : 'السعر ' + q.selling;
+    });
+
+    test('التسعير', 'علامة ٣٠٪ على تكلفة ١٠٠ ← ١٣٠ (والفرق عن الهامش ظاهر)', function () {
+        var q = Calc.quote({ lines: [], materialsById: {}, scale: 1, packaging: 100, wastePct: 0, failPct: 0, profitMode: 'markup', profitPct: 30 });
+        return q.ok && approx(q.selling, 130) ? true : 'السعر ' + (q.selling || q.reason);
+    });
+
+    test('التسعير', 'الهامش الفعلي يُحسب من السعر (علامة ٣٠٪ ← هامش ٢٣٫١٪)', function () {
+        var q = Calc.quote({ lines: [], materialsById: {}, scale: 1, packaging: 100, wastePct: 0, failPct: 0, profitMode: 'markup', profitPct: 30 });
+        return q.ok && approx(q.marginActual, 23.08, 0.05) ? true : 'الهامش ' + q.marginActual;
+    });
+
+    test('التسعير', 'هامش ١٠٠٪ مرفوض', function () {
+        var q = Calc.quote({ lines: [], materialsById: {}, scale: 1, packaging: 100, profitMode: 'margin', profitPct: 100 });
+        return !q.ok ? true : 'مرّ بدون رفض';
+    });
+
+    test('التسعير', 'الهدر والفشل بندان منفصلان (مباشرة ٣٠٠: هدر ١٥ وفشل ٩)', function () {
+        var q = Calc.quote({ lines: [{ materialId: 'f', qty: '100', unit: 'جم' }], materialsById: { f: mat() }, scale: 1, packaging: 0, wastePct: 5, failPct: 3, profitMode: 'margin', profitPct: 0 });
+        if (!q.ok) return q.reason;
+        if (!approx(q.waste, 15)) return 'الهدر ' + q.waste;
+        if (!approx(q.fail, 9)) return 'الفشل ' + q.fail;
+        return approx(q.trueCost, 324) ? true : 'الإجمالي ' + q.trueCost;
+    });
+
+    test('التسعير', 'العمالة تدخل التكلفة وربح الساعة يُعرض', function () {
+        var q = Calc.quote({ lines: [], materialsById: {}, scale: 1, packaging: 1000, wastePct: 0, failPct: 0, laborMinutes: 120, laborRate: 6000, profitMode: 'margin', profitPct: 50 });
+        if (!q.ok) return q.reason;
+        if (!approx(q.labor, 12000)) return 'العمالة ' + q.labor;
+        if (!approx(q.trueCost, 13000)) return 'التكلفة ' + q.trueCost;
+        // البيع ٢٦٬٠٠٠، الربح ١٣٬٠٠٠ على ساعتين ← ٦٬٥٠٠ في الساعة
+        if (!approx(q.selling, 26000)) return 'السعر ' + q.selling;
+        return approx(q.profitPerHour, 6500) ? true : 'ربح الساعة ' + q.profitPerHour;
+    });
+
+    test('التسعير', 'المضاعف ١٫٤٤ يضرب التكلفة المباشرة', function () {
+        var q = Calc.quote({ lines: [{ materialId: 'f', qty: '100', unit: 'جم' }], materialsById: { f: mat() }, scale: 1.44, wastePct: 0, failPct: 0, profitMode: 'margin', profitPct: 0 });
+        return q.ok && approx(q.directCost, 300 * 1.44) ? true : 'المباشرة ' + (q.directCost || q.reason);
+    });
+
+    test('التسعير', 'التقريب للعرض ما ينزل تحت التكلفة', function () {
+        var q = Calc.quote({ lines: [], materialsById: {}, scale: 1, packaging: 1230, wastePct: 0, failPct: 0, profitMode: 'margin', profitPct: 0, rounding: 500 });
+        if (!q.ok) return q.reason;
+        if (q.displayPrice < q.trueCost) return 'العرض ' + q.displayPrice + ' تحت ' + q.trueCost;
+        return approx(q.displayPrice, 1500) ? true : 'العرض ' + q.displayPrice;
+    });
+
+    test('التسعير', 'سعر القطعة من الوصفة', function () {
+        var q = Calc.quote({ lines: [], materialsById: {}, scale: 1, packaging: 1200, wastePct: 0, failPct: 0, profitMode: 'margin', profitPct: 0, pieces: 12 });
+        return q.ok && approx(q.perPiece, 100) ? true : 'القطعة ' + (q.perPiece || q.reason);
+    });
+
+    /* ---- بوابة ٤: الطاقة (فرن كهربائي) ---- */
+    test('الطاقة', '٣ كيلوواط × ٠٫٧٥ ساعة × ٤٠٠ للكيلوواط = ٩٠٠', function () {
+        var e = Calc.energyCost({ ovenKw: '3', hours: '0.75', rechargeAmount: '10000', rechargeUnits: '25' });
+        if (!e.ok) return e.reason;
+        if (!approx(e.rate, 400)) return 'السعر ' + e.rate;
+        return approx(e.value, 900) ? true : 'التكلفة ' + e.value;
+    });
+
+    test('الطاقة', 'بلا بيانات شحن ← سبب عربي لا صفر صامت', function () {
+        var e = Calc.energyCost({ ovenKw: '3', hours: '0.75', rechargeAmount: '', rechargeUnits: '' });
+        return !e.ok && typeof e.reason === 'string' ? true : 'رجعت قيمة بدون سبب';
+    });
+
+    /* ---- بوابة ٥: التحقق والحدود ---- */
+    test('التحقق', 'كمية عبوة صفر مرفوضة', function () {
+        var m = mat({ pack: { price: '3000', qty: '0', unit: 'كجم' } });
+        var p = Calc.pricePerBase(m);
+        return !p.ok ? true : 'مرّت';
+    });
+
+    test('التحقق', 'سعر سالب مرفوض', function () {
+        var m = mat({ pack: { price: '-3000', qty: '1', unit: 'كجم' } });
+        return !Calc.pricePerBase(m).ok ? true : 'مرّت';
+    });
+
+    test('التحقق', 'سعر صفر يعطي سبباً يسمي المادة', function () {
+        var m = mat({ name: 'دقيق', pack: { price: '0', qty: '1', unit: 'كجم' } });
+        var l = Calc.lineCost(m, '1', 'كباية');
+        return !l.ok && l.reason.indexOf('دقيق') === 0 ? true : 'السبب: ' + (l.reason || 'لا شيء');
+    });
+
+    test('التحقق', 'كمية سالبة مرفوضة', function () {
+        return !Calc.lineCost(flour, '-1', 'كباية').ok ? true : 'مرّت';
+    });
+
+    test('التحقق', 'مضاعف سالب مرفوض', function () {
+        var q = Calc.quote({ lines: [], materialsById: {}, scale: -1 });
+        return !q.ok ? true : 'مرّت';
+    });
+
+    test('التحقق', 'الأرقام العربية-الهندية تتطبع', function () {
+        var a = Calc.parseNumber('١٢٣٤٫٥');
+        var b = Calc.parseNumber('١٬٢٠٠٬٠٠٠');
+        var c = Calc.parseNumber('١٢٣٤,٥');
+        if (!a.ok || !approx(a.value, 1234.5)) return 'عشري عربي: ' + (a.value || a.reason);
+        if (!b.ok || !approx(b.value, 1200000)) return 'آلاف عربية: ' + (b.value || b.reason);
+        if (!c.ok || !approx(c.value, 1234.5)) return 'فاصلة: ' + (c.value || c.reason);
+        return true;
+    });
+
+    test('التحقق', 'سطر بكمية فاضية ما يعطي NaN', function () {
+        var r = Calc.lineCost(flour, '', 'كباية');
+        return !r.ok && typeof r.reason === 'string' ? true : 'رجعت ' + JSON.stringify(r);
+    });
+
+    test('التحقق', 'المادة المؤرشفة توقف السطر', function () {
+        var m = mat({ archived: true });
+        return !Calc.lineCost(m, '1', 'كباية').ok ? true : 'مرّت';
+    });
+
+    test('التحقق', 'مادة مستخدمة في وصفة تُكتشف قبل الحذف', function () {
+        var used = Calc.materialInUse('m1', Store.seedState().recipes);
+        return used.length >= 1 ? true : 'لقت ' + used.length;
+    });
+
+    /* ---- بوابة ٦: التخزين والنسخ ---- */
+    test('التخزين', 'تصدير ثم استيراد يرجّع نفس البيانات', function () {
+        var s = Store.seedState();
+        s.materials[0].pack.price = '464000';
+        var text = Store.exportPayload(s);
+        var back = Store.importPayload(text);
+        if (!back.ok) return back.reason;
+        if (back.state.materials.length !== s.materials.length) return 'عدد المواد اختلف';
+        if (back.state.materials[0].pack.price !== '464000') return 'السعر ضاع';
+        if (back.state.recipes.length !== s.recipes.length) return 'عدد الوصفات اختلف';
+        return true;
+    });
+
+    test('التخزين', 'ملف تالف يُرفض بدون مسح', function () {
+        var r = Store.importPayload('{هذا مش JSON');
+        return !r.ok && !!r.reason ? true : 'مرّ';
+    });
+
+    test('التخزين', 'ملف بلا مواد يُرفض', function () {
+        var r = Store.importPayload(JSON.stringify({ app: 'cake-calc', state: { recipes: [] } }));
+        return !r.ok ? true : 'مرّ';
+    });
+
+    test('التخزين', 'ترحيل نسخة قديمة (v0) إلى v1', function () {
+        var legacy = {
+            materials: [{ id: 'x1', name: 'دقيق', packPrice: '3000', packQty: '1', packUnit: 'كجم', cupsPerPack: '8' }],
+            recipes: [{ id: 'rr', name: 'قديمة', lines: [{ materialId: 'x1', qty: '2', unit: 'كباية' }] }]
+        };
+        var m = Store.migrate(legacy);
+        if (!m.ok) return m.reason;
+        if (m.state.schemaVersion !== 1) return 'الإصدار ' + m.state.schemaVersion;
+        if (String(m.state.materials[0].calib.cupsPerKilo) !== '8') return 'المعايرة ' + m.state.materials[0].calib.cupsPerKilo;
+        var cost = Calc.recipeCost(m.state.recipes[0], { x1: m.state.materials[0] });
+        return cost.ok && approx(cost.total, 750) ? true : 'التكلفة ' + (cost.total || cost.errors);
+    });
+
+    test('التخزين', 'سطر يتيم يُنظف عند الترحيل', function () {
+        var m = Store.migrate({ schemaVersion: 1, materials: [{ id: 'a', name: 'سكر', kind: 'weight', pack: { price: '5', qty: '1', unit: 'كجم' } }], recipes: [{ id: 'r', name: 'و', lines: [{ materialId: 'ghost', qty: '1', unit: 'كباية' }] }] });
+        return m.ok && m.state.recipes[0].lines.length === 0 ? true : 'ما تنظف';
+    });
+
+    test('التخزين', 'البذور: ١٦ مادة بأسعار السوق ووصفة مثال واحدة', function () {
+        var s = Store.seedState();
+        if (s.materials.length !== 16) return 'المواد ' + s.materials.length;
+        if (s.recipes.length !== 1) return 'الوصفات ' + s.recipes.length;
+        if (!s.recipes[0].isExample) return 'الوصفة مش موسومة مثال';
+        var flour = s.materials[0];
+        if (String(flour.pack.price) !== '550000') return 'سعر الدقيق ' + flour.pack.price;
+        if (flour.priceSource !== 'user') return 'مصدر السعر';
+        return true;
+    });
+
+    /* ---- بوابة ٧: المثال المحسوب المعتمد (كيكة الفانيليا) ---- */
+    test('مثال المجلس', 'المثال: مقادير ٢٥٬٦٤٩ وتكلفة ٤٠٬١١٣ وسعر ٥٠٬١٤٢ بهامش ٢٠٪', function () {
+        var s = Store.seedState();
+        var map = {};
+        s.materials.forEach(function (m) { map[m.id] = m; });
+        var recipe = s.recipes[0];
+        var base = {
+            lines: recipe.lines, materialsById: map, scale: 1,
+            wastePct: 5, failPct: 5, packaging: 5000, delivery: 0,
+            laborMinutes: 120, laborRate: 3375,
+            energy: { ovenKw: '2', hours: '0.75', rateOverride: '100' },
+            pieces: 12, rounding: 0, bakeLossPct: 10
+        };
+        var q = Calc.quote(Object.assign({}, base, { profitMode: 'margin', profitPct: 20 }));
+        if (!q.ok) return q.reason;
+        if (!approx(q.directCost, 25649, 1)) return 'المقادير ' + q.directCost.toFixed(2);
+        if (!approx(q.trueCost, 40113, 2)) return 'التكلفة ' + q.trueCost.toFixed(2);
+        if (!approx(q.selling, 50142, 5)) return 'السعر ' + q.selling.toFixed(2);
+        if (!approx(q.finalWeight, 1190, 2)) return 'الوزن ' + q.finalWeight.toFixed(1);
+        if (!approx(q.pricePerKg, 42136, 60)) return 'سعر الكيلو ' + q.pricePerKg.toFixed(0);
+        var q30 = Calc.quote(Object.assign({}, base, { profitMode: 'margin', profitPct: 30 }));
+        if (!approx(q30.selling, 57305, 5)) return 'هامش ٣٠٪ ' + q30.selling.toFixed(2);
+        return true;
+    });
+
+    test('مثال المجلس', 'العمالة والكهرباء داخل التكلفة في المثال', function () {
+        var s = Store.seedState();
+        var map = {};
+        s.materials.forEach(function (m) { map[m.id] = m; });
+        var q = Calc.quote({
+            lines: s.recipes[0].lines, materialsById: map, scale: 1,
+            wastePct: 5, failPct: 5, packaging: 5000,
+            laborMinutes: 120, laborRate: 3375,
+            energy: { ovenKw: '2', hours: '0.75', rateOverride: '100' },
+            profitMode: 'margin', profitPct: 20, pieces: 12, rounding: 0
+        });
+        if (!q.ok) return q.reason;
+        if (!approx(q.labor, 6750)) return 'العمالة ' + q.labor;
+        if (!approx(q.energy, 150)) return 'الكهرباء ' + q.energy;
+        return true;
+    });
+
+    /* ---- عرض النتائج ---- */
+    var groups = {};
+    results.forEach(function (r) {
+        (groups[r.group] = groups[r.group] || []).push(r);
+    });
+    var out = document.getElementById('out');
+    var passCount = 0;
+    Object.keys(groups).forEach(function (g) {
+        var h = document.createElement('div');
+        h.className = 'group';
+        h.textContent = g;
+        out.appendChild(h);
+        var ol = document.createElement('ol');
+        groups[g].forEach(function (r) {
+            if (r.ok) passCount++;
+            var li = document.createElement('li');
+            li.className = r.ok ? 'pass' : 'fail';
+            var tag = document.createElement('span');
+            tag.className = 'tag';
+            tag.textContent = r.ok ? '✔ ' : '✘ ';
+            li.appendChild(tag);
+            li.appendChild(document.createTextNode(r.name));
+            if (!r.ok && r.detail) {
+                var d = document.createElement('div');
+                d.className = 'detail';
+                d.textContent = r.detail;
+                li.appendChild(d);
+            }
+            ol.appendChild(li);
+        });
+        out.appendChild(ol);
+    });
+
+    var failed = results.length - passCount;
+    var sum = document.getElementById('summary');
+    sum.textContent = '';
+    var b = document.createElement('b');
+    b.className = failed ? 'fail' : 'pass';
+    b.textContent = passCount + ' / ' + results.length + ' نجحت';
+    sum.appendChild(b);
+    sum.appendChild(document.createTextNode(failed ? ' — ' + failed + ' فشلت' : ' — كل الاختبارات نجحت'));
+    document.title = (failed ? 'FAIL ' : 'PASS ') + passCount + '/' + results.length;
+    window.__TEST_RESULT = { pass: passCount, fail: failed, total: results.length, results: results };
+})();
+</script>
+</body>
+</html>
