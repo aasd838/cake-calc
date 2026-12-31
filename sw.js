@@ -1,12 +1,12 @@
 /* sw.js — كاش أولاً، واسم كاش بإصدار */
-var CACHE = 'cake-calc-v1.0.0';
+var CACHE = 'cake-calc-v1.0.1';
 var ASSETS = [
     './',
     './index.html',
-    './styles.css',
-    './calc.js',
-    './store.js',
-    './app.js',
+    './css/styles.css',
+    './js/calc.js',
+    './js/store.js',
+    './js/app.js',
     './manifest.webmanifest',
     './icons/icon-192.png',
     './icons/icon-512.png',
